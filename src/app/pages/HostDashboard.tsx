@@ -4,6 +4,7 @@ import { Button } from "../components/ui/button";
 import { Progress } from "../components/ui/progress";
 import { Users, Trophy, Clock, ChevronRight, X } from "lucide-react";
 import { Leaderboard } from "../components/Leaderboard";
+import { socket } from "../../core/socket/socket";
 
 interface Participant {
   id: string;
@@ -51,13 +52,22 @@ export function HostDashboard() {
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [timeLeft, setTimeLeft] = useState(30);
   const [isTimerRunning, setIsTimerRunning] = useState(true);
-  const [participants, setParticipants] = useState<Participant[]>([
-    { id: "1", name: "Alice Johnson", score: 850, answered: true },
-    { id: "2", name: "Bob Smith", score: 720, answered: true },
-    { id: "3", name: "Charlie Brown", score: 680, answered: false },
-    { id: "4", name: "Diana Prince", score: 590, answered: true },
-    { id: "5", name: "Ethan Hunt", score: 540, answered: false },
-  ]);
+  const [participants, setParticipants] = useState<Participant[]>([]);
+
+  useEffect(() => {
+    if (sessionCode) {
+      socket.emit("create_session", { sessionCode });
+
+      socket.on("leaderboard_update", (updatedParticipants) => {
+        setParticipants(updatedParticipants);
+      });
+
+      return () => {
+        socket.emit("end_session", { sessionCode });
+        socket.off("leaderboard_update");
+      };
+    }
+  }, [sessionCode]);
 
   const currentQuestion = mockQuestions[currentQuestionIndex];
   const totalQuestions = mockQuestions.length;
@@ -79,16 +89,16 @@ export function HostDashboard() {
       setTimeLeft(30);
       setIsTimerRunning(true);
       
-      // Randomize answered status for next question
-      setParticipants(participants.map(p => ({
-        ...p,
-        answered: Math.random() > 0.3
-      })));
+      socket.emit("next_question", {
+        sessionCode,
+        questionData: mockQuestions[currentQuestionIndex + 1]
+      });
     }
   };
 
   const handleEndSession = () => {
     if (confirm("Are you sure you want to end this session?")) {
+      socket.emit("end_session", { sessionCode });
       navigate("/");
     }
   };

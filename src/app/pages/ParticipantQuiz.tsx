@@ -3,6 +3,7 @@ import { useParams, useLocation } from "react-router";
 import { Button } from "../components/ui/button";
 import { Clock, CheckCircle2, Trophy } from "lucide-react";
 import { Leaderboard } from "../components/Leaderboard";
+import { socket } from "../../core/socket/socket";
 
 interface Participant {
   id: string;
@@ -37,22 +38,38 @@ export function ParticipantQuiz() {
   const location = useLocation();
   const participantName = location.state?.name || "Participant";
   
-  const [currentQuestionIndex] = useState(0);
+  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [timeLeft, setTimeLeft] = useState(30);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [score, setScore] = useState(0);
+  const [participantsList, setParticipantsList] = useState<Participant[]>([]);
 
   const currentQuestion = mockQuestions[currentQuestionIndex];
 
-  const mockParticipants: Participant[] = [
-    { id: "1", name: participantName, score: score, answered: true },
-    { id: "2", name: "Alice Johnson", score: 850, answered: true },
-    { id: "3", name: "Bob Smith", score: 720, answered: true },
-    { id: "4", name: "Charlie Brown", score: 680, answered: false },
-    { id: "5", name: "Diana Prince", score: 590, answered: true },
-  ].sort((a, b) => b.score - a.score);
+  useEffect(() => {
+    if (sessionCode) {
+      socket.emit("join_session", { sessionCode, name: participantName });
+
+      socket.on("question_broadcast", () => {
+        setCurrentQuestionIndex((prev) => prev + 1);
+        setSubmitted(false);
+        setSelectedOption(null);
+        setTimeLeft(30);
+        setShowLeaderboard(false);
+      });
+
+      socket.on("leaderboard_update", (updatedParticipants) => {
+        setParticipantsList(updatedParticipants);
+      });
+
+      return () => {
+        socket.off("question_broadcast");
+        socket.off("leaderboard_update");
+      };
+    }
+  }, [sessionCode, participantName]);
 
   useEffect(() => {
     if (!submitted && timeLeft > 0) {
@@ -64,12 +81,19 @@ export function ParticipantQuiz() {
   const handleSubmit = () => {
     if (selectedOption !== null) {
       setSubmitted(true);
-      // Add points if correct
-      if (selectedOption === currentQuestion.correctAnswer) {
-        const points = timeLeft * 10;
+      const isCorrect = selectedOption === currentQuestion.correctAnswer;
+      const points = isCorrect ? timeLeft * 10 : 0;
+      
+      if (isCorrect) {
         setScore(score + points);
       }
-      // Show leaderboard after 2 seconds
+      
+      socket.emit("submit_answer", {
+        sessionCode,
+        isCorrect,
+        points
+      });
+
       setTimeout(() => {
         setShowLeaderboard(true);
       }, 2000);
@@ -105,7 +129,7 @@ export function ParticipantQuiz() {
             <h2 className="text-2xl font-bold text-gray-900 mb-2">Current Standings</h2>
             <p className="text-gray-600">Waiting for next question...</p>
           </div>
-          <Leaderboard participants={mockParticipants} highlightId="1" />
+          <Leaderboard participants={participantsList} highlightId={socket.id || ""} />
         </div>
       </div>
     );
